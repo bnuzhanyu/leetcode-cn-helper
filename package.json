@@ -1,0 +1,206 @@
+{
+  "name": "leetcode-cn-helper",
+  "displayName": "LeetCode CN Helper",
+  "description": "力扣中国站（leetcode.cn）刷题助手：浏览器登录授权、搜题、生成带 main 样例测试的代码、本地运行、远程测试/提交、lc-rating 难度分题单练习。",
+  "version": "0.5.2",
+  "publisher": "zhanyu",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bnuzhanyu/leetcode-cn-helper.git"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Education",
+    "Other"
+  ],
+  "keywords": [
+    "leetcode",
+    "leetcode.cn",
+    "力扣",
+    "rating",
+    "algorithm"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "lcHelper",
+          "title": "LeetCode CN",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "lcHelper": [
+        {
+          "id": "lcHelper.account",
+          "name": "账号"
+        },
+        {
+          "id": "lcHelper.problemset",
+          "name": "lc-rating 题单"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "lcHelper.account",
+        "contents": "尚未登录 leetcode.cn。\n[使用默认浏览器登录](command:lcHelper.login)\n直接使用你系统默认浏览器中已登录的力扣账号，同步已通过题目、远程测试与提交。",
+        "when": "!lcHelper.signedIn"
+      }
+    ],
+    "commands": [
+      { "command": "lcHelper.login", "title": "使用默认浏览器登录 leetcode.cn", "category": "LeetCode CN", "icon": "$(sign-in)" },
+      { "command": "lcHelper.loginWithCookie", "title": "打开登录授权面板", "category": "LeetCode CN" },
+      { "command": "lcHelper.logout", "title": "退出登录", "category": "LeetCode CN", "icon": "$(sign-out)" },
+      { "command": "lcHelper.search", "title": "搜索题目", "category": "LeetCode CN", "icon": "$(search)" },
+      { "command": "lcHelper.openProblem", "title": "打开题目（编号 / slug / 链接）", "category": "LeetCode CN" },
+      { "command": "lcHelper.preview", "title": "查看题目描述", "category": "LeetCode CN" },
+      { "command": "lcHelper.generateCode", "title": "生成带 main 测试的代码", "category": "LeetCode CN", "icon": "$(file-code)" },
+      { "command": "lcHelper.runLocal", "title": "本地编译运行样例", "category": "LeetCode CN", "icon": "$(play)" },
+      { "command": "lcHelper.testRemote", "title": "远程测试（leetcode.cn）", "category": "LeetCode CN", "icon": "$(beaker)" },
+      { "command": "lcHelper.submit", "title": "提交到 leetcode.cn", "category": "LeetCode CN", "icon": "$(cloud-upload)" },
+      { "command": "lcHelper.refreshProblemset", "title": "刷新题单数据", "category": "LeetCode CN", "icon": "$(refresh)" },
+      { "command": "lcHelper.syncStatus", "title": "同步已通过（AC）状态", "category": "LeetCode CN", "icon": "$(sync)" },
+      { "command": "lcHelper.setRatingFilter", "title": "设置难度分区间", "category": "LeetCode CN", "icon": "$(filter)" },
+      { "command": "lcHelper.setStudyPlanFilter", "title": "按 0x3F 算法题单筛选", "category": "LeetCode CN", "icon": "$(book)" },
+      { "command": "lcHelper.clearStudyPlanFilter", "title": "清空题单筛选", "category": "LeetCode CN", "icon": "$(close-all)" },
+      { "command": "lcHelper.setTagFilter", "title": "按算法类别筛选（可多选）", "category": "LeetCode CN", "icon": "$(tag)" },
+      { "command": "lcHelper.clearTagFilter", "title": "清空类别筛选", "category": "LeetCode CN", "icon": "$(clear-all)" },
+      { "command": "lcHelper.toggleGroupMode", "title": "切换分组（章节 / 难度分 / 竞赛）", "category": "LeetCode CN", "icon": "$(list-tree)" },
+      { "command": "lcHelper.toggleHideSolved", "title": "显示/隐藏已通过题目", "category": "LeetCode CN", "icon": "$(eye-closed)" },
+      { "command": "lcHelper.randomProblem", "title": "随机抽一道题（当前区间、未通过）", "category": "LeetCode CN", "icon": "$(debug-restart)" },
+      { "command": "lcHelper.openInBrowser", "title": "在浏览器中打开", "category": "LeetCode CN", "icon": "$(link-external)" },
+      { "command": "lcHelper.addFavorite", "title": "收藏题目", "category": "LeetCode CN", "icon": "$(star-empty)" },
+      { "command": "lcHelper.removeFavorite", "title": "取消收藏", "category": "LeetCode CN", "icon": "$(star-full)" },
+      { "command": "lcHelper.toggleFavorite", "title": "收藏 / 取消收藏当前题目", "category": "LeetCode CN", "icon": "$(star-empty)" },
+      { "command": "lcHelper.clearFavorites", "title": "清空收藏列表", "category": "LeetCode CN", "icon": "$(clear-all)" },
+      { "command": "lcHelper.randomFavorite", "title": "从收藏列表随机抽题", "category": "LeetCode CN", "icon": "$(debug-restart)" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "lcHelper.login", "when": "view == lcHelper.account && !lcHelper.signedIn", "group": "navigation" },
+        { "command": "lcHelper.logout", "when": "view == lcHelper.account && lcHelper.signedIn", "group": "navigation" },
+        { "command": "lcHelper.search", "when": "view == lcHelper.problemset", "group": "navigation@1" },
+        { "command": "lcHelper.randomProblem", "when": "view == lcHelper.problemset", "group": "navigation@2" },
+        { "command": "lcHelper.setRatingFilter", "when": "view == lcHelper.problemset", "group": "navigation@3" },
+        { "command": "lcHelper.setStudyPlanFilter", "when": "view == lcHelper.problemset", "group": "navigation@4" },
+        { "command": "lcHelper.setTagFilter", "when": "view == lcHelper.problemset", "group": "navigation@5" },
+        { "command": "lcHelper.syncStatus", "when": "view == lcHelper.problemset", "group": "navigation@6" },
+        { "command": "lcHelper.clearStudyPlanFilter", "when": "view == lcHelper.problemset", "group": "more@0" },
+        { "command": "lcHelper.clearTagFilter", "when": "view == lcHelper.problemset", "group": "more@1" },
+        { "command": "lcHelper.toggleGroupMode", "when": "view == lcHelper.problemset", "group": "more@2" },
+        { "command": "lcHelper.toggleHideSolved", "when": "view == lcHelper.problemset", "group": "more@3" },
+        { "command": "lcHelper.refreshProblemset", "when": "view == lcHelper.problemset", "group": "more@4" }
+      ],
+      "view/item/context": [
+        { "command": "lcHelper.addFavorite", "when": "view == lcHelper.problemset && viewItem == problem", "group": "inline@1" },
+        { "command": "lcHelper.removeFavorite", "when": "view == lcHelper.problemset && viewItem == problem_fav", "group": "inline@1" },
+        { "command": "lcHelper.generateCode", "when": "view == lcHelper.problemset && viewItem =~ /^problem/", "group": "inline@2" },
+        { "command": "lcHelper.openInBrowser", "when": "view == lcHelper.problemset && viewItem =~ /^problem/", "group": "inline@3" },
+        { "command": "lcHelper.preview", "when": "view == lcHelper.problemset && viewItem =~ /^problem/", "group": "1_lc" },
+        { "command": "lcHelper.generateCode", "when": "view == lcHelper.problemset && viewItem =~ /^problem/", "group": "1_lc" },
+        { "command": "lcHelper.addFavorite", "when": "view == lcHelper.problemset && viewItem == problem", "group": "1_lc" },
+        { "command": "lcHelper.removeFavorite", "when": "view == lcHelper.problemset && viewItem == problem_fav", "group": "1_lc" },
+        { "command": "lcHelper.openInBrowser", "when": "view == lcHelper.problemset && viewItem =~ /^problem/", "group": "1_lc" },
+        { "command": "lcHelper.addFavorite", "when": "view == lcHelper.account && viewItem == favoriteFolder", "group": "inline@1" },
+        { "command": "lcHelper.randomFavorite", "when": "view == lcHelper.account && viewItem == favoriteFolder", "group": "inline@2" },
+        { "command": "lcHelper.clearFavorites", "when": "view == lcHelper.account && viewItem == favoriteFolder", "group": "1_fav" },
+        { "command": "lcHelper.generateCode", "when": "view == lcHelper.account && viewItem == favoriteProblem", "group": "inline@1" },
+        { "command": "lcHelper.removeFavorite", "when": "view == lcHelper.account && viewItem == favoriteProblem", "group": "inline@2" },
+        { "command": "lcHelper.openInBrowser", "when": "view == lcHelper.account && viewItem == favoriteProblem", "group": "inline@3" },
+        { "command": "lcHelper.preview", "when": "view == lcHelper.account && viewItem == favoriteProblem", "group": "1_lc" },
+        { "command": "lcHelper.generateCode", "when": "view == lcHelper.account && viewItem == favoriteProblem", "group": "1_lc" },
+        { "command": "lcHelper.openInBrowser", "when": "view == lcHelper.account && viewItem == favoriteProblem", "group": "1_lc" },
+        { "command": "lcHelper.removeFavorite", "when": "view == lcHelper.account && viewItem == favoriteProblem", "group": "2_fav" }
+      ],
+      "editor/title": [
+        { "command": "lcHelper.runLocal", "when": "resourceLangId =~ /^(cpp|python)$/ && lcHelper.isLcFile", "group": "navigation@1" },
+        { "command": "lcHelper.testRemote", "when": "resourceLangId =~ /^(cpp|python)$/ && lcHelper.isLcFile", "group": "navigation@2" },
+        { "command": "lcHelper.submit", "when": "resourceLangId =~ /^(cpp|python)$/ && lcHelper.isLcFile", "group": "navigation@3" },
+        { "command": "lcHelper.toggleFavorite", "when": "resourceLangId =~ /^(cpp|python)$/ && lcHelper.isLcFile", "group": "navigation@4" }
+      ],
+      "commandPalette": [
+        { "command": "lcHelper.preview", "when": "false" },
+        { "command": "lcHelper.openInBrowser", "when": "false" },
+        { "command": "lcHelper.removeFavorite", "when": "false" }
+      ]
+    },
+    "configuration": {
+      "title": "LeetCode CN Helper",
+      "properties": {
+        "lcHelper.defaultLanguage": {
+          "type": "string",
+          "enum": ["cpp", "python3", "ask"],
+          "default": "cpp",
+          "description": "生成代码的默认语言。选择 ask 时每次询问。"
+        },
+        "lcHelper.outputDir": {
+          "type": "string",
+          "default": "",
+          "description": "代码生成目录（相对工作区根目录或绝对路径）。留空则为工作区根目录。"
+        },
+        "lcHelper.fileNamePattern": {
+          "type": "string",
+          "default": "${id}",
+          "description": "文件名模板（不含扩展名）。可用变量：${id} ${slug} ${title}。"
+        },
+        "lcHelper.cppCompiler": {
+          "type": "string",
+          "default": "g++",
+          "description": "本地运行 C++ 使用的编译器。"
+        },
+        "lcHelper.cppFlags": {
+          "type": "string",
+          "default": "-std=c++17 -O2 -Wall",
+          "description": "C++ 编译参数。"
+        },
+        "lcHelper.pythonPath": {
+          "type": "string",
+          "default": "python3",
+          "description": "本地运行 Python 使用的解释器。"
+        },
+        "lcHelper.ratingBucketSize": {
+          "type": "number",
+          "default": 100,
+          "enum": [50, 100, 200],
+          "description": "题单按难度分分组的区间宽度。"
+        },
+        "lcHelper.problemsetDataUrl": {
+          "type": "string",
+          "default": "https://huxulm.github.io/lc-rating/problemset",
+          "description": "lc-rating 题单数据地址（包含 problems.json / contests.json / tags.json）。"
+        },
+        "lcHelper.studyPlanDataUrl": {
+          "type": "string",
+          "default": "https://huxulm.github.io/lc-rating/studyplan",
+          "description": "lc-rating 算法题单目录地址（包含 sliding_window.json 等 0x3F 题单 JSON）。"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "package": "npm run typecheck && node esbuild.mjs --production && vsce package --no-dependencies --allow-missing-repository"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "@types/ws": "^8.5.10",
+    "@vscode/vsce": "^3.2.0",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.6.0"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

@@ -1,0 +1,8 @@
+**
+!dist/extension.js
+!templates/**
+!browser-bridge/**
+!media/**
+!package.json
+!README.md
+!LICENSE

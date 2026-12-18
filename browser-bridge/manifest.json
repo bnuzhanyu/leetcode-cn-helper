@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "LeetCode CN Helper Bridge",
+  "version": "0.1.0",
+  "description": "一键将默认浏览器中已登录的 leetcode.cn 会话同步到 VS Code / Antigravity IDE 的 LeetCode CN Helper 插件。",
+  "permissions": ["cookies"],
+  "host_permissions": ["https://leetcode.cn/*", "https://*.leetcode.cn/*", "http://127.0.0.1:27895/*"],
+  "action": {
+    "default_title": "一键同步 leetcode.cn 登录状态到编辑器"
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}
