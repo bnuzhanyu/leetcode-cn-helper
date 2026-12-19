@@ -174,7 +174,7 @@ async function loadProblemset(force: boolean) {
       () => store.load(force),
     );
     if (force) {
-      vscode.window.showInformationMessage(`lc-rating 题单已刷新，共 ${store.problems.length} 题。`);
+      vscode.window.showInformationMessage(`0x3F 题单已刷新，共 ${store.problems.length} 道有分题。`);
     }
   } catch (e) {
     problemsetView.error = (e as Error).message;
@@ -209,7 +209,7 @@ async function syncStatus(silent: boolean) {
     if (!silent) {
       const ratedSolved = store.problems.filter((p) => store.isSolved(p.id, p.titleSlug)).length;
       vscode.window.showInformationMessage(
-        `同步完成：全站已通过 ${n} 题${store.problems.length ? `（lc-rating 题单内 ${ratedSolved} 题）` : ''}。`,
+        `同步完成：全站已通过 ${n} 题${store.problems.length ? `（0x3F 难度分题库内 ${ratedSolved} 题）` : ''}。`,
       );
     }
   } catch (e) {
@@ -547,7 +547,7 @@ async function setRatingFilter() {
       action: 'group',
     },
   ];
-  const pick = await vscode.window.showQuickPick(items, { title: 'lc-rating 题单筛选' });
+  const pick = await vscode.window.showQuickPick(items, { title: '0x3F 题单筛选' });
   if (!pick) {
     return;
   }

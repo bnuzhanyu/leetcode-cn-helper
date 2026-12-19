@@ -2,7 +2,7 @@
   "name": "leetcode-helper-0x3f",
   "displayName": "LeetCode Helper 0x3F",
   "description": "灵茶山艾府leetcode题单插件",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "publisher": "mornight",
   "icon": "media/icon.png",
   "license": "MIT",
@@ -49,7 +49,7 @@
         },
         {
           "id": "lcHelper.problemset",
-          "name": "lc-rating 题单"
+          "name": "0x3F 题单"
         }
       ]
     },

@@ -238,7 +238,7 @@ export class ProblemsetProvider implements vscode.TreeDataProvider<Node> {
           { kind: 'info', label: '点击重试', icon: 'refresh', command: { command: 'lcHelper.refreshProblemset', title: '' } },
         ];
       }
-      return [{ kind: 'info', label: '正在加载 lc-rating 题单…', icon: 'loading~spin' }];
+      return [{ kind: 'info', label: '正在加载 0x3F 题单…', icon: 'loading~spin' }];
     }
     const f = this.store.filter;
     const planMeta = this.store.studyPlanMeta();
