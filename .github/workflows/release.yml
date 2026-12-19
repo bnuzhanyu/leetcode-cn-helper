@@ -34,9 +34,21 @@ jobs:
           files: '*.vsix'
 
       - name: Publish to VS Code Marketplace
-        if: ${{ secrets.VSCE_PAT != '' }}
-        run: npx vsce publish --no-dependencies -p ${{ secrets.VSCE_PAT }}
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          if [ -n "$VSCE_PAT" ]; then
+            npx vsce publish --no-dependencies -p "$VSCE_PAT"
+          else
+            echo "VSCE_PAT not set, skipping Marketplace publish."
+          fi
 
       - name: Publish to Open VSX
-        if: ${{ secrets.OVSX_PAT != '' }}
-        run: npx ovsx publish *.vsix -p ${{ secrets.OVSX_PAT }}
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -n "$OVSX_PAT" ]; then
+            npx ovsx publish *.vsix -p "$OVSX_PAT"
+          else
+            echo "OVSX_PAT not set, skipping Open VSX publish."
+          fi
