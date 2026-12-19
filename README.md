@@ -1,4 +1,4 @@
-# LeetCode CN Helper
+# LeetCode Helper 0x3F (`leetcode-helper-0x3f`)
 
 力扣中国站（leetcode.cn）刷题插件，适用于 **VS Code** 和 **Antigravity IDE**（以及其它兼容 VS Code 插件的编辑器）。
 
@@ -29,22 +29,22 @@
 
 ### 方式一：直接下载 VSIX（推荐）
 
-前往 [Releases](https://github.com/bnuzhanyu/leetcode-cn-helper/releases) 下载最新的 `leetcode-cn-helper-*.vsix`：
+前往 [Releases](https://github.com/bnuzhanyu/leetcode-cn-helper/releases) 下载最新的 `leetcode-helper-0x3f-*.vsix`：
 
 - **VS Code**：扩展面板右上角 `…` →「从 VSIX 安装…」，或命令行执行：
   ```bash
-  code --install-extension leetcode-cn-helper-0.6.3.vsix
+  code --install-extension leetcode-helper-0x3f-0.6.4.vsix
   ```
 - **Antigravity IDE**：扩展面板右上角 `…` →「从 VSIX 安装…」，或命令行执行：
   ```bash
-  "/Applications/Antigravity IDE.app/Contents/Resources/app/bin/antigravity-ide" --install-extension leetcode-cn-helper-0.6.3.vsix
+  "/Applications/Antigravity IDE.app/Contents/Resources/app/bin/antigravity-ide" --install-extension leetcode-helper-0x3f-0.6.4.vsix
   ```
 
 ### 方式二：从源码构建
 
 ```bash
 npm install
-npm run package          # 生成 leetcode-cn-helper-*.vsix
+npm run package          # 生成 leetcode-helper-0x3f-*.vsix
 ```
 
 ## 使用

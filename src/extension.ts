@@ -1036,7 +1036,7 @@ async function configureRecommendParams() {
       return;
     }
     if (pick.action === 'openSettings') {
-      await vscode.commands.executeCommand('workbench.action.openSettings', '@ext:zhanyu.leetcode-cn-helper recommend');
+      await vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${ctx.extension.id} recommend`);
       return;
     }
     const cfg = vscode.workspace.getConfiguration('lcHelper.recommend');

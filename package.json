@@ -1,9 +1,10 @@
 {
-  "name": "leetcode-cn-helper",
-  "displayName": "LeetCode CN Helper",
-  "description": "力扣中国站（leetcode.cn）刷题助手：浏览器登录授权、搜题、生成带 main 样例测试的代码、本地运行、远程测试/提交、lc-rating 难度分题单练习。",
-  "version": "0.6.3",
-  "publisher": "zhanyu",
+  "name": "leetcode-helper-0x3f",
+  "displayName": "LeetCode Helper 0x3F",
+  "description": "灵茶山艾府leetcode题单插件",
+  "version": "0.6.4",
+  "publisher": "mornight",
+  "icon": "media/icon.png",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -20,6 +21,9 @@
     "leetcode",
     "leetcode.cn",
     "力扣",
+    "0x3f",
+    "灵茶山艾府",
+    "lc-rating",
     "rating",
     "algorithm"
   ],
