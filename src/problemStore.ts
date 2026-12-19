@@ -1,7 +1,12 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
-import { getJson, LeetCodeClient } from './api';
+import { getJsonRace, LeetCodeClient } from './api';
+
+const DEFAULT_PROBLEMSET_URL = 'https://huxulm.github.io/lc-rating/problemset';
+const MIRROR_PROBLEMSET_URL = 'https://fastly.jsdelivr.net/gh/huxulm/lc-rating@main/apps/web/public/problemset';
+const DEFAULT_STUDYPLAN_URL = 'https://huxulm.github.io/lc-rating/studyplan';
+const MIRROR_STUDYPLAN_URL = 'https://fastly.jsdelivr.net/gh/huxulm/lc-rating@main/apps/web/public/studyplan';
 
 export interface RatedProblem {
   id: string; // 前端题号
@@ -342,9 +347,13 @@ export class ProblemStore {
       try {
         const base = vscode.workspace
           .getConfiguration('lcHelper')
-          .get<string>('studyPlanDataUrl', 'https://huxulm.github.io/lc-rating/studyplan')
+          .get<string>('studyPlanDataUrl', DEFAULT_STUDYPLAN_URL)
           .replace(/\/+$/, '');
-        const fresh = await getJson<StudyPlanData>(`${base}/${key}.json`);
+        const urls =
+          base === DEFAULT_STUDYPLAN_URL
+            ? [`${base}/${key}.json`, `${MIRROR_STUDYPLAN_URL}/${key}.json`]
+            : [`${base}/${key}.json`];
+        const fresh = await getJsonRace<StudyPlanData>(urls);
         const now = Date.now();
         fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
         fs.writeFileSync(cacheFile, JSON.stringify({ fetchedAt: now, data: fresh } satisfies StudyPlanCacheFile));
@@ -558,13 +567,15 @@ export class ProblemStore {
         if (!usedFreshCache) {
           const base = vscode.workspace
             .getConfiguration('lcHelper')
-            .get<string>('problemsetDataUrl', 'https://huxulm.github.io/lc-rating/problemset')
+            .get<string>('problemsetDataUrl', DEFAULT_PROBLEMSET_URL)
             .replace(/\/+$/, '');
+          const pickUrls = (file: string) =>
+            base === DEFAULT_PROBLEMSET_URL ? [`${base}/${file}`, `${MIRROR_PROBLEMSET_URL}/${file}`] : [`${base}/${file}`];
           const [problems, contests, tags, solutions] = await Promise.all([
-            getJson<Record<string, RatedProblem>>(`${base}/problems.json`),
-            getJson<Record<string, Contest>>(`${base}/contests.json`),
-            getJson<Record<string, Tag>>(`${base}/tags.json`).catch(() => ({})),
-            getJson<Record<string, Solution>>(`${base}/solutions.json`).catch(() => ({})),
+            getJsonRace<Record<string, RatedProblem>>(pickUrls('problems.json')),
+            getJsonRace<Record<string, Contest>>(pickUrls('contests.json')),
+            getJsonRace<Record<string, Tag>>(pickUrls('tags.json')).catch(() => ({})),
+            getJsonRace<Record<string, Solution>>(pickUrls('solutions.json')).catch(() => ({})),
           ]);
           const fresh: CacheFile = { fetchedAt: Date.now(), problems, contests, tags, solutions };
           fs.mkdirSync(path.dirname(this.cachePath), { recursive: true });

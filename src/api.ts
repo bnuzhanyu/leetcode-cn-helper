@@ -1,4 +1,8 @@
+import * as http from 'http';
 import * as https from 'https';
+import * as tls from 'tls';
+import * as zlib from 'zlib';
+import * as vscode from 'vscode';
 import { URL } from 'url';
 
 export const LC_BASE = 'https://leetcode.cn';
@@ -106,43 +110,134 @@ interface RawResponse {
   headers: Record<string, string | string[] | undefined>;
 }
 
-function request(
+function getProxyUrl(targetHost: string): string | undefined {
+  // leetcode.cn 国内直连最快，不走代理
+  if (targetHost === 'leetcode.cn' || targetHost.endsWith('.leetcode.cn')) {
+    return undefined;
+  }
+  const noProxy = (process.env.NO_PROXY || process.env.no_proxy || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  const hostLower = targetHost.toLowerCase();
+  if (noProxy.some((p) => p === '*' || hostLower === p || hostLower.endsWith(`.${p.replace(/^\./, '')}`))) {
+    return undefined;
+  }
+  const vsProxy = vscode.workspace.getConfiguration('http').get<string>('proxy', '').trim();
+  const raw = vsProxy || process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy || '';
+  return raw.trim() || undefined;
+}
+
+function connectViaHttpProxy(proxyUrl: string, targetHost: string, targetPort: number, timeoutMs: number): Promise<tls.TLSSocket> {
+  return new Promise((resolve, reject) => {
+    const p = new URL(proxyUrl);
+    const req = http.request({
+      host: p.hostname,
+      port: p.port ? Number(p.port) : p.protocol === 'https:' ? 443 : 80,
+      method: 'CONNECT',
+      path: `${targetHost}:${targetPort}`,
+      headers: p.username
+        ? { 'Proxy-Authorization': `Basic ${Buffer.from(`${decodeURIComponent(p.username)}:${decodeURIComponent(p.password)}`).toString('base64')}` }
+        : undefined,
+      timeout: timeoutMs,
+    });
+    req.on('connect', (res, socket) => {
+      if (res.statusCode !== 200) {
+        socket.destroy();
+        reject(new Error(`Proxy CONNECT failed: HTTP ${res.statusCode}`));
+        return;
+      }
+      const tlsSocket = tls.connect({ socket, servername: targetHost });
+      resolve(tlsSocket);
+    });
+    req.on('timeout', () => req.destroy(new Error('Proxy CONNECT timeout')));
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+function doHttpsRequest(
+  method: string,
+  url: string,
+  headers: Record<string, string>,
+  body: string | undefined,
+  timeoutMs: number,
+  proxyUrl?: string,
+): Promise<RawResponse> {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url);
+    const port = u.port ? Number(u.port) : 443;
+    const send = (socket?: tls.TLSSocket) => {
+      const req = https.request(
+        {
+          method,
+          hostname: u.hostname,
+          port,
+          path: u.pathname + u.search,
+          ...(socket ? { createConnection: () => socket } : {}),
+          headers: {
+            'User-Agent': UA,
+            Accept: 'application/json, text/plain, */*',
+            'Accept-Encoding': 'gzip, deflate, br',
+            ...headers,
+            ...(body !== undefined ? { 'Content-Length': Buffer.byteLength(body).toString() } : {}),
+          },
+          timeout: timeoutMs,
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('end', () => {
+            let buf = Buffer.concat(chunks);
+            const enc = String(res.headers['content-encoding'] ?? '').toLowerCase();
+            try {
+              if (enc.includes('gzip')) {
+                buf = zlib.gunzipSync(buf);
+              } else if (enc.includes('br')) {
+                buf = zlib.brotliDecompressSync(buf);
+              } else if (enc.includes('deflate')) {
+                buf = zlib.inflateSync(buf);
+              }
+            } catch {
+              /* fallback to raw buffer */
+            }
+            resolve({ status: res.statusCode ?? 0, body: buf.toString('utf8'), headers: res.headers });
+          });
+        },
+      );
+      req.on('timeout', () => req.destroy(new LcError(`请求超时: ${url}`)));
+      req.on('error', reject);
+      if (body !== undefined) {
+        req.write(body);
+      }
+      req.end();
+    };
+
+    if (proxyUrl) {
+      connectViaHttpProxy(proxyUrl, u.hostname, port, timeoutMs).then(send, reject);
+    } else {
+      send();
+    }
+  });
+}
+
+async function request(
   method: string,
   url: string,
   headers: Record<string, string>,
   body?: string,
   timeoutMs = 20000,
 ): Promise<RawResponse> {
-  return new Promise((resolve, reject) => {
-    const u = new URL(url);
-    const req = https.request(
-      {
-        method,
-        hostname: u.hostname,
-        path: u.pathname + u.search,
-        headers: {
-          'User-Agent': UA,
-          Accept: 'application/json, text/plain, */*',
-          ...headers,
-          ...(body !== undefined ? { 'Content-Length': Buffer.byteLength(body).toString() } : {}),
-        },
-        timeout: timeoutMs,
-      },
-      (res) => {
-        const chunks: Buffer[] = [];
-        res.on('data', (c: Buffer) => chunks.push(c));
-        res.on('end', () =>
-          resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8'), headers: res.headers }),
-        );
-      },
-    );
-    req.on('timeout', () => req.destroy(new LcError(`请求超时: ${url}`)));
-    req.on('error', reject);
-    if (body !== undefined) {
-      req.write(body);
+  const u = new URL(url);
+  const proxy = getProxyUrl(u.hostname);
+  if (proxy) {
+    try {
+      return await doHttpsRequest(method, url, headers, body, timeoutMs, proxy);
+    } catch {
+      // 代理不可用时自动降级直连
     }
-    req.end();
-  });
+  }
+  return doHttpsRequest(method, url, headers, body, timeoutMs);
 }
 
 export function getJson<T>(url: string, timeoutMs = 30000): Promise<T> {
@@ -151,6 +246,35 @@ export function getJson<T>(url: string, timeoutMs = 30000): Promise<T> {
       throw new LcError(`GET ${url} 失败: HTTP ${r.status}`, r.status);
     }
     return JSON.parse(r.body) as T;
+  });
+}
+
+/** 并行竞速多个镜像地址，取最快成功返回的结果 */
+export function getJsonRace<T>(urls: string[], timeoutMs = 20000): Promise<T> {
+  if (urls.length <= 1) {
+    return getJson<T>(urls[0], timeoutMs);
+  }
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    let failed = 0;
+    let lastErr: unknown;
+    for (const url of urls) {
+      getJson<T>(url, timeoutMs).then(
+        (val) => {
+          if (!settled) {
+            settled = true;
+            resolve(val);
+          }
+        },
+        (err) => {
+          failed++;
+          lastErr = err;
+          if (!settled && failed === urls.length) {
+            reject(lastErr);
+          }
+        },
+      );
+    }
   });
 }
 
