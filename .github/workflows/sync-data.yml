@@ -1,0 +1,42 @@
+name: Sync 0x3F Study Plans & Ratings
+
+on:
+  schedule:
+    - cron: '0 2 * * 0' # 每周日 UTC 02:00（北京时间 10:00）自动同步
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Checkout existing data branch (if any)
+        continue-on-error: true
+        run: |
+          git fetch origin data || true
+          mkdir -p /tmp/lc-data
+          git archive origin/data | tar -x -C /tmp/lc-data || true
+
+      - name: Sync directly from leetcode.cn & zerotrac
+        run: node scripts/sync-data.mjs --out /tmp/lc-data
+
+      - name: Push to orphan data branch
+        run: |
+          cd /tmp/lc-data
+          git init -b data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -m "chore(data): sync 0x3F study plans and zerotrac ratings ($(date -u +'%Y-%m-%d'))"
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git push --force origin data

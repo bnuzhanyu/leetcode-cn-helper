@@ -1,12 +1,29 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
+import * as zlib from 'zlib';
 import { getJsonRace, LeetCodeClient } from './api';
 
-const DEFAULT_PROBLEMSET_URL = 'https://huxulm.github.io/lc-rating/problemset';
-const MIRROR_PROBLEMSET_URL = 'https://fastly.jsdelivr.net/gh/huxulm/lc-rating@main/apps/web/public/problemset';
-const DEFAULT_STUDYPLAN_URL = 'https://huxulm.github.io/lc-rating/studyplan';
-const MIRROR_STUDYPLAN_URL = 'https://fastly.jsdelivr.net/gh/huxulm/lc-rating@main/apps/web/public/studyplan';
+const SELF_PROBLEMSET_URL = 'https://fastly.jsdelivr.net/gh/bnuzhanyu/leetcode-cn-helper@data/problemset';
+const SELF_RAW_PROBLEMSET_URL = 'https://raw.githubusercontent.com/bnuzhanyu/leetcode-cn-helper/data/problemset';
+const COMMUNITY_PROBLEMSET_URL = 'https://huxulm.github.io/lc-rating/problemset';
+const COMMUNITY_MIRROR_PROBLEMSET_URL = 'https://fastly.jsdelivr.net/gh/huxulm/lc-rating@main/apps/web/public/problemset';
+
+const SELF_STUDYPLAN_URL = 'https://fastly.jsdelivr.net/gh/bnuzhanyu/leetcode-cn-helper@data/studyplan';
+const SELF_RAW_STUDYPLAN_URL = 'https://raw.githubusercontent.com/bnuzhanyu/leetcode-cn-helper/data/studyplan';
+const COMMUNITY_STUDYPLAN_URL = 'https://huxulm.github.io/lc-rating/studyplan';
+const COMMUNITY_MIRROR_STUDYPLAN_URL = 'https://fastly.jsdelivr.net/gh/huxulm/lc-rating@main/apps/web/public/studyplan';
+
+interface OfflineSnapshot {
+  generatedAt: number;
+  problemset: {
+    problems: Record<string, RatedProblem>;
+    contests: Record<string, Contest>;
+    tags: Record<string, Tag>;
+    solutions: Record<string, Solution>;
+  };
+  studyplans: Record<string, StudyPlanData>;
+}
 
 export interface RatedProblem {
   id: string; // 前端题号
@@ -147,6 +164,7 @@ export class ProblemStore {
   private studyPlanFetchedAt = new Map<string, number>();
   private studyPlanLoading = new Map<string, Promise<StudyPlanData>>();
   private bgPrefetching: Promise<void> | undefined;
+  private offlineSnapshotCache: OfflineSnapshot | null | undefined;
   studyPlanError: string | undefined;
   private _onDidChange = new vscode.EventEmitter<void>();
   readonly onDidChange = this._onDidChange.event;
@@ -250,7 +268,23 @@ export class ProblemStore {
     return minTs;
   }
 
-  /** 快速从本地磁盘缓存恢复已下载的题单到内存（不发起网络请求） */
+  private readOfflineSnapshot(): OfflineSnapshot | null {
+    if (this.offlineSnapshotCache !== undefined) {
+      return this.offlineSnapshotCache;
+    }
+    try {
+      const p = path.join(this.ctx.extensionPath, 'media', 'offline-snapshot.json.gz');
+      const gz = fs.readFileSync(p);
+      const parsed = JSON.parse(zlib.gunzipSync(gz).toString('utf8')) as OfflineSnapshot;
+      this.offlineSnapshotCache = parsed;
+      return parsed;
+    } catch {
+      this.offlineSnapshotCache = null;
+      return null;
+    }
+  }
+
+  /** 快速从本地磁盘缓存（或内置离线快照）恢复题单到内存（不发起网络请求） */
   hydrateStudyPlansFromDisk(): number {
     let count = 0;
     for (const meta of STUDY_PLANS) {
@@ -264,9 +298,16 @@ export class ProblemStore {
           this.studyPlans.set(meta.key, cached.data);
           this.studyPlanFetchedAt.set(meta.key, cached.fetchedAt ?? 0);
           count++;
+          continue;
         }
       } catch {
         /* not cached yet */
+      }
+      const snap = this.readOfflineSnapshot()?.studyplans?.[meta.key];
+      if (snap) {
+        this.studyPlans.set(meta.key, snap);
+        this.studyPlanFetchedAt.set(meta.key, 0);
+        count++;
       }
     }
     return count;
@@ -347,12 +388,17 @@ export class ProblemStore {
       try {
         const base = vscode.workspace
           .getConfiguration('lcHelper')
-          .get<string>('studyPlanDataUrl', DEFAULT_STUDYPLAN_URL)
+          .get<string>('studyPlanDataUrl', SELF_STUDYPLAN_URL)
           .replace(/\/+$/, '');
-        const urls =
-          base === DEFAULT_STUDYPLAN_URL
-            ? [`${base}/${key}.json`, `${MIRROR_STUDYPLAN_URL}/${key}.json`]
-            : [`${base}/${key}.json`];
+        const isDefault = base === SELF_STUDYPLAN_URL || base === COMMUNITY_STUDYPLAN_URL;
+        const urls = isDefault
+          ? [
+              `${SELF_STUDYPLAN_URL}/${key}.json`,
+              `${SELF_RAW_STUDYPLAN_URL}/${key}.json`,
+              `${COMMUNITY_STUDYPLAN_URL}/${key}.json`,
+              `${COMMUNITY_MIRROR_STUDYPLAN_URL}/${key}.json`,
+            ]
+          : [`${base}/${key}.json`];
         const fresh = await getJsonRace<StudyPlanData>(urls);
         const now = Date.now();
         fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
@@ -362,8 +408,12 @@ export class ProblemStore {
         this._onDidChange.fire();
         return fresh;
       } catch (e) {
-        const cached = this.studyPlans.get(key);
+        const cached = this.studyPlans.get(key) ?? this.readOfflineSnapshot()?.studyplans?.[key];
         if (cached) {
+          if (!this.studyPlans.has(key)) {
+            this.studyPlans.set(key, cached);
+            this._onDidChange.fire();
+          }
           return cached;
         }
         this.studyPlanError = (e as Error).message;
@@ -561,16 +611,28 @@ export class ProblemStore {
               usedFreshCache = true;
             }
           } catch {
-            /* no cache */
+            // 首次安装尚无磁盘缓存时，立即加载内置离线快照实现秒开，再在后台静默拉取最新远程数据
+            const snap = this.readOfflineSnapshot();
+            if (snap?.problemset) {
+              this.setData({ fetchedAt: 0, ...snap.problemset });
+            }
           }
         }
         if (!usedFreshCache) {
           const base = vscode.workspace
             .getConfiguration('lcHelper')
-            .get<string>('problemsetDataUrl', DEFAULT_PROBLEMSET_URL)
+            .get<string>('problemsetDataUrl', SELF_PROBLEMSET_URL)
             .replace(/\/+$/, '');
+          const isDefault = base === SELF_PROBLEMSET_URL || base === COMMUNITY_PROBLEMSET_URL;
           const pickUrls = (file: string) =>
-            base === DEFAULT_PROBLEMSET_URL ? [`${base}/${file}`, `${MIRROR_PROBLEMSET_URL}/${file}`] : [`${base}/${file}`];
+            isDefault
+              ? [
+                  `${SELF_PROBLEMSET_URL}/${file}`,
+                  `${SELF_RAW_PROBLEMSET_URL}/${file}`,
+                  `${COMMUNITY_PROBLEMSET_URL}/${file}`,
+                  `${COMMUNITY_MIRROR_PROBLEMSET_URL}/${file}`,
+                ]
+              : [`${base}/${file}`];
           const [problems, contests, tags, solutions] = await Promise.all([
             getJsonRace<Record<string, RatedProblem>>(pickUrls('problems.json')),
             getJsonRace<Record<string, Contest>>(pickUrls('contests.json')),

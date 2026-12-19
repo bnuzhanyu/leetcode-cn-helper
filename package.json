@@ -2,7 +2,7 @@
   "name": "leetcode-helper-0x3f",
   "displayName": "LeetCode Helper 0x3F",
   "description": "灵茶山艾府leetcode题单插件",
-  "version": "0.6.5",
+  "version": "0.7.0",
   "publisher": "mornight",
   "icon": "media/icon.png",
   "license": "MIT",
@@ -182,13 +182,13 @@
         },
         "lcHelper.problemsetDataUrl": {
           "type": "string",
-          "default": "https://huxulm.github.io/lc-rating/problemset",
-          "description": "lc-rating 题单数据地址（包含 problems.json / contests.json / tags.json）。"
+          "default": "https://fastly.jsdelivr.net/gh/bnuzhanyu/leetcode-cn-helper@data/problemset",
+          "description": "lc-rating 题单数据地址（默认走自有定时同步源并自动与社区镜像竞速，离线时降级内置快照）。"
         },
         "lcHelper.studyPlanDataUrl": {
           "type": "string",
-          "default": "https://huxulm.github.io/lc-rating/studyplan",
-          "description": "lc-rating 算法题单目录地址（包含 sliding_window.json 等 0x3F 题单 JSON）。"
+          "default": "https://fastly.jsdelivr.net/gh/bnuzhanyu/leetcode-cn-helper@data/studyplan",
+          "description": "0x3F 算法题单目录地址（默认走自有定时同步源并自动与社区镜像竞速，离线时降级内置快照）。"
         },
         "lcHelper.recommend.percentile": {
           "type": "number",
