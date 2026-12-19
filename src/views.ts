@@ -496,6 +496,20 @@ export class AccountProvider implements vscode.TreeDataProvider<AccountNode> {
     rnd.command = { command: 'lcHelper.randomProblem', title: '' };
     push(rnd);
 
+    const smart = new vscode.TreeItem('智能推题');
+    smart.iconPath = new vscode.ThemeIcon('sparkle', new vscode.ThemeColor('charts.purple'));
+    smart.description = '按薄弱大类 + P75';
+    smart.tooltip = '按各大类已刷题数（少者优先）及已过题目 75 分位难度 [-100, +200] 分布智能推题';
+    smart.command = { command: 'lcHelper.smartRecommend', title: '' };
+    push(smart);
+
+    const profile = new vscode.TreeItem('大类进度画像');
+    profile.iconPath = new vscode.ThemeIcon('graph');
+    profile.description = '12 大类权重';
+    profile.tooltip = '查看 12 个 0x3F 算法大类的做题数、75 分位难度与抽中概率';
+    profile.command = { command: 'lcHelper.showCategoryStats', title: '' };
+    push(profile);
+
     items.push({ kind: 'favoriteFolder' });
     return items;
   }

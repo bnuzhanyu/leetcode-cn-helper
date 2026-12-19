@@ -6,6 +6,7 @@ import { AuthManager } from './auth';
 import { generate, Lang, LANG_EXT, LANG_LABEL, parseLcHeader } from './codegen';
 import { PreviewPanel } from './preview';
 import { ProblemStore, STUDY_PLANS } from './problemStore';
+import { computeCategoryStats, getRecommendConfig, RecommendConfig, smartRecommend } from './recommender';
 import { runLocal, submit, testRemote } from './runner';
 import { AccountProvider, ProblemRef, ProblemsetProvider, refOf, refOfStudyPlan } from './views';
 
@@ -113,6 +114,8 @@ export async function activate(context: vscode.ExtensionContext) {
   });
   reg('lcHelper.toggleHideSolved', () => store.updateFilter({ hideSolved: !store.filter.hideSolved }));
   reg('lcHelper.randomProblem', randomProblem);
+  reg('lcHelper.smartRecommend', (planKey?: string) => smartRecommendCommand(typeof planKey === 'string' ? planKey : undefined));
+  reg('lcHelper.showCategoryStats', showCategoryStatsCommand);
   reg('lcHelper.addFavorite', (arg?: unknown) => addFavorite(toRef(arg)));
   reg('lcHelper.removeFavorite', (arg?: unknown) => removeFavorite(toRef(arg)));
   reg('lcHelper.toggleFavorite', (arg?: unknown) => toggleFavorite(toRef(arg)));
@@ -129,7 +132,10 @@ export async function activate(context: vscode.ExtensionContext) {
 
   await auth.init();
   renderStatus();
-  loadProblemset(false);
+  loadProblemset(false).then(() => {
+    // 后台静默预热本地题单缓存（缺失或超过 7 天过期时静默拉取，不阻塞界面）
+    void store.prefetchAllStudyPlansInBackground(false);
+  });
   if (client.signedIn && store.solvedCount === 0) {
     syncStatus(true);
   }
@@ -847,5 +853,223 @@ async function randomFavorite() {
     generateCode(ref);
   } else if (a === '再抽一道') {
     randomFavorite();
+  }
+}
+
+// ---------------- 智能推题（按薄弱大类 + P75 [-100, +200]）
+
+async function ensureAllPlansLoaded(): Promise<boolean> {
+  if (!store.loaded) {
+    await loadProblemset(false);
+  }
+  // 优先从本地磁盘秒恢复缓存
+  store.hydrateStudyPlansFromDisk();
+  if (store.loadedStudyPlanCount > 0) {
+    // 若有缺失或过期题单，后台静默补齐/更新，不阻塞当前展示
+    void store.prefetchAllStudyPlansInBackground(false);
+    return true;
+  }
+  // 仅首次无任何本地缓存时等待拉取
+  try {
+    await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: '首次加载 12 份 0x3F 题单到本地缓存…' },
+      (p) =>
+        store.loadAllStudyPlans((done, total) => {
+          p.report({ message: `${done} / ${total}` });
+        }),
+    );
+    return store.loadedStudyPlanCount > 0;
+  } catch (e) {
+    vscode.window.showErrorMessage(`加载题单失败：${(e as Error).message}`);
+    return false;
+  }
+}
+
+async function smartRecommendCommand(forcedPlanKey?: string) {
+  if (!(await ensureAllPlansLoaded())) {
+    return;
+  }
+  const res = smartRecommend(store, forcedPlanKey);
+  if (!res) {
+    vscode.window.showInformationMessage('所有大类中的有难度分题目都已刷完 🎉，太强了！');
+    return;
+  }
+  const { ref, category, targetRating, config: cfg } = res;
+  preview.show(ref);
+  const ratingText = ref.rating !== undefined ? `${Math.round(ref.rating)}` : '无';
+  const probText = forcedPlanKey ? '指定大类' : `权重 ${(category.probability * 100).toFixed(1)}%`;
+  const msg = `智能推题：${ref.id}. ${ref.title}（难度分 ${ratingText}）｜${category.meta.order} ${category.meta.name}（已过 ${category.solvedCount}/${category.totalCount}，${probText}，P${cfg.percentile}=${Math.round(category.effectiveBaseline)} → 目标 ${targetRating}）`;
+  const action = await vscode.window.showInformationMessage(msg, '生成代码', '再推一道', '大类画像');
+  if (action === '生成代码') {
+    generateCode(ref);
+  } else if (action === '再推一道') {
+    smartRecommendCommand(forcedPlanKey);
+  } else if (action === '大类画像') {
+    showCategoryStatsCommand();
+  }
+}
+
+async function showCategoryStatsCommand() {
+  if (!(await ensureAllPlansLoaded())) {
+    return;
+  }
+  const { globalBaseline, stats, config: cfg } = computeCategoryStats(store);
+  const sorted = [...stats].sort((a, b) => b.probability - a.probability || a.solvedCount - b.solvedCount);
+
+  const lastUpdated = store.studyPlanLastUpdated;
+  const updatedText = lastUpdated ? `本地缓存于 ${new Date(lastUpdated).toLocaleDateString('zh-CN')}` : '后台缓存中';
+  const loadedCount = store.loadedStudyPlanCount;
+
+  type StatPick = vscode.QuickPickItem & { action: 'auto' | 'settings' | 'refresh' | 'plan'; planKey?: string };
+  const items: StatPick[] = [
+    {
+      label: '$(sparkle) 按大类权重自动智能推题',
+      description: `全局 P${cfg.percentile} = ${Math.round(globalBaseline)} · 采样 [-${cfg.lowOffset}, +${cfg.highOffset}]`,
+      detail: `权重参数 α=${cfg.categorySmoothing}, β=${cfg.categoryExponent} · 高斯 σ=${cfg.gaussianSigma}, Top-${cfg.topK}`,
+      action: 'auto',
+    },
+    {
+      label: '$(settings-gear) 调整智能推题参数…',
+      description: '修改分位点 / 采样区间 / 权重系数 / 高斯核 σ / Top-K',
+      action: 'settings',
+    },
+    {
+      label: '$(refresh) 后台刷新 12 份题单数据',
+      description: `${updatedText}（已缓存 ${loadedCount}/${STUDY_PLANS.length} 份，默认每 7 天后台自动更新）`,
+      action: 'refresh',
+    },
+    {
+      label: '12 个算法大类进度与抽中概率（点击可直接在该大类智能推题）',
+      kind: vscode.QuickPickItemKind.Separator,
+      action: 'auto',
+    },
+    ...sorted.map((s): StatPick => {
+      const doneAll = s.unsolvedRatedCount === 0;
+      const ownText =
+        s.ownBaseline !== undefined
+          ? `本类 P${cfg.percentile}=${Math.round(s.ownBaseline)}（${s.solvedRatedCount}题）`
+          : '本类暂无已过有分题';
+      const base = Math.round(s.effectiveBaseline);
+      return {
+        label: `${doneAll ? '$(pass-filled) ' : ''}${s.meta.order} ${s.meta.name}`,
+        description: doneAll
+          ? `已刷完（${s.solvedCount}/${s.totalCount}）· 概率 0%`
+          : `抽中概率 ${(s.probability * 100).toFixed(1)}% · 已过 ${s.solvedCount}/${s.totalCount}`,
+        detail: doneAll
+          ? `${ownText}`
+          : `${ownText} → 基准 ${base}（采样 ${base - cfg.lowOffset}–${base + cfg.highOffset}，剩余有分题 ${s.unsolvedRatedCount} 道）`,
+        action: 'plan',
+        planKey: s.meta.key,
+      };
+    }),
+  ];
+
+  const pick = await vscode.window.showQuickPick(items, {
+    title: `算法大类进度与难度画像（全局 P${cfg.percentile} = ${Math.round(globalBaseline)}）`,
+    placeHolder: '选择「自动智能推题」、调整参数，或点击任意大类在该类内智能推题',
+    matchOnDescription: true,
+    matchOnDetail: true,
+  });
+  if (!pick) {
+    return;
+  }
+  if (pick.action === 'auto') {
+    await smartRecommendCommand();
+  } else if (pick.action === 'settings') {
+    await configureRecommendParams();
+  } else if (pick.action === 'refresh') {
+    vscode.window.setStatusBarMessage('正在后台刷新 12 份 0x3F 题单缓存…', 4000);
+    store.prefetchAllStudyPlansInBackground(true).then(() => {
+      vscode.window.setStatusBarMessage('12 份 0x3F 题单本地缓存已更新', 4000);
+    });
+  } else if (pick.planKey) {
+    await smartRecommendCommand(pick.planKey);
+  }
+}
+
+async function configureRecommendParams() {
+  type ParamSpec = {
+    key: keyof RecommendConfig;
+    label: string;
+    detail: string;
+    def: number;
+    min: number;
+    max: number;
+    integer?: boolean;
+  };
+  const specs: ParamSpec[] = [
+    { key: 'percentile', label: '基础难度分位点 (P)', detail: '取已通过题目的第 P 分位难度作为基准（范围 1–99）', def: 75, min: 1, max: 99, integer: true },
+    { key: 'lowOffset', label: '向下采样偏移 (lowOffset)', detail: '目标难度低于基准难度的最大分差（范围 0–1000）', def: 100, min: 0, max: 1000, integer: true },
+    { key: 'highOffset', label: '向上采样偏移 (highOffset)', detail: '目标难度高于基准难度的最大分差（范围 0–1000）', def: 200, min: 0, max: 1000, integer: true },
+    { key: 'categorySmoothing', label: '大类权重平滑系数 (α)', detail: '权重 = (1 - 完成率) / (已过题数 + α)^β；越小越偏向少刷大类（范围 0.1–100）', def: 5, min: 0.1, max: 100 },
+    { key: 'categoryExponent', label: '大类权重衰减指数 (β)', detail: '0=只看剩余比例，越大越强烈偏向薄弱大类（范围 0–3）', def: 1, min: 0, max: 3 },
+    { key: 'gaussianSigma', label: '题目接近度高斯核 (σ)', detail: '越小越严格贴近采样目标难度（范围 1–500）', def: 60, min: 1, max: 500 },
+    { key: 'topK', label: '候选池大小 (Top-K)', detail: '从最接近目标难度的前 K 题中按分抽取；1=始终选最近一题（范围 1–50）', def: 8, min: 1, max: 50, integer: true },
+    { key: 'defaultBaseline', label: '无做题默认基础难度', detail: '尚无已通过有分题目时的默认难度分（范围 800–3000）', def: 1400, min: 800, max: 3000, integer: true },
+  ];
+
+  while (true) {
+    const cur = getRecommendConfig();
+    type Item = vscode.QuickPickItem & { action: 'param' | 'reset' | 'openSettings' | 'back'; spec?: ParamSpec };
+    const items: Item[] = [
+      ...specs.map((spec): Item => ({
+        label: `${spec.label}`,
+        description: `当前：${cur[spec.key]}（默认 ${spec.def}）`,
+        detail: spec.detail,
+        action: 'param',
+        spec,
+      })),
+      { label: '', kind: vscode.QuickPickItemKind.Separator, action: 'back' },
+      { label: '$(arrow-left) 返回大类进度画像（查看最新概率）', action: 'back' },
+      { label: '$(discard) 恢复全部默认参数', action: 'reset' },
+      { label: '$(settings-gear) 在编辑器设置页中打开', action: 'openSettings' },
+    ];
+    const pick = await vscode.window.showQuickPick(items, {
+      title: '智能推题参数配置（点击任意项修改，实时生效）',
+      placeHolder: '选择要修改的参数',
+    });
+    if (!pick) {
+      return;
+    }
+    if (pick.action === 'back') {
+      await showCategoryStatsCommand();
+      return;
+    }
+    if (pick.action === 'openSettings') {
+      await vscode.commands.executeCommand('workbench.action.openSettings', '@ext:zhanyu.leetcode-cn-helper recommend');
+      return;
+    }
+    const cfg = vscode.workspace.getConfiguration('lcHelper.recommend');
+    if (pick.action === 'reset') {
+      for (const s of specs) {
+        await cfg.update(s.key, undefined, vscode.ConfigurationTarget.Global);
+      }
+      vscode.window.setStatusBarMessage('已恢复智能推题默认参数', 3000);
+      continue;
+    }
+    if (pick.spec) {
+      const s = pick.spec;
+      const raw = await vscode.window.showInputBox({
+        title: `修改 ${s.label}`,
+        prompt: `${s.detail}（默认 ${s.def}）`,
+        value: String(cur[s.key]),
+        validateInput: (text) => {
+          const n = Number(text.trim());
+          if (!text.trim() || !Number.isFinite(n)) {
+            return '请输入有效数字';
+          }
+          if (s.integer && !Number.isInteger(n)) {
+            return '请输入整数';
+          }
+          if (n < s.min || n > s.max) {
+            return `请输入 ${s.min} 到 ${s.max} 之间的数值`;
+          }
+          return undefined;
+        },
+      });
+      if (raw !== undefined) {
+        await cfg.update(s.key, Number(raw.trim()), vscode.ConfigurationTarget.Global);
+      }
+    }
   }
 }

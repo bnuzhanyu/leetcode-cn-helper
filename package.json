@@ -2,7 +2,7 @@
   "name": "leetcode-cn-helper",
   "displayName": "LeetCode CN Helper",
   "description": "力扣中国站（leetcode.cn）刷题助手：浏览器登录授权、搜题、生成带 main 样例测试的代码、本地运行、远程测试/提交、lc-rating 难度分题单练习。",
-  "version": "0.5.2",
+  "version": "0.6.3",
   "publisher": "zhanyu",
   "license": "MIT",
   "repository": {
@@ -77,6 +77,8 @@
       { "command": "lcHelper.toggleGroupMode", "title": "切换分组（章节 / 难度分 / 竞赛）", "category": "LeetCode CN", "icon": "$(list-tree)" },
       { "command": "lcHelper.toggleHideSolved", "title": "显示/隐藏已通过题目", "category": "LeetCode CN", "icon": "$(eye-closed)" },
       { "command": "lcHelper.randomProblem", "title": "随机抽一道题（当前区间、未通过）", "category": "LeetCode CN", "icon": "$(debug-restart)" },
+      { "command": "lcHelper.smartRecommend", "title": "智能推题（按薄弱大类 + P75 难度分布）", "category": "LeetCode CN", "icon": "$(sparkle)" },
+      { "command": "lcHelper.showCategoryStats", "title": "查看 12 大类进度与难度画像", "category": "LeetCode CN", "icon": "$(graph)" },
       { "command": "lcHelper.openInBrowser", "title": "在浏览器中打开", "category": "LeetCode CN", "icon": "$(link-external)" },
       { "command": "lcHelper.addFavorite", "title": "收藏题目", "category": "LeetCode CN", "icon": "$(star-empty)" },
       { "command": "lcHelper.removeFavorite", "title": "取消收藏", "category": "LeetCode CN", "icon": "$(star-full)" },
@@ -89,11 +91,12 @@
         { "command": "lcHelper.login", "when": "view == lcHelper.account && !lcHelper.signedIn", "group": "navigation" },
         { "command": "lcHelper.logout", "when": "view == lcHelper.account && lcHelper.signedIn", "group": "navigation" },
         { "command": "lcHelper.search", "when": "view == lcHelper.problemset", "group": "navigation@1" },
-        { "command": "lcHelper.randomProblem", "when": "view == lcHelper.problemset", "group": "navigation@2" },
-        { "command": "lcHelper.setRatingFilter", "when": "view == lcHelper.problemset", "group": "navigation@3" },
-        { "command": "lcHelper.setStudyPlanFilter", "when": "view == lcHelper.problemset", "group": "navigation@4" },
-        { "command": "lcHelper.setTagFilter", "when": "view == lcHelper.problemset", "group": "navigation@5" },
-        { "command": "lcHelper.syncStatus", "when": "view == lcHelper.problemset", "group": "navigation@6" },
+        { "command": "lcHelper.smartRecommend", "when": "view == lcHelper.problemset", "group": "navigation@2" },
+        { "command": "lcHelper.randomProblem", "when": "view == lcHelper.problemset", "group": "navigation@3" },
+        { "command": "lcHelper.setRatingFilter", "when": "view == lcHelper.problemset", "group": "navigation@4" },
+        { "command": "lcHelper.setStudyPlanFilter", "when": "view == lcHelper.problemset", "group": "navigation@5" },
+        { "command": "lcHelper.setTagFilter", "when": "view == lcHelper.problemset", "group": "navigation@6" },
+        { "command": "lcHelper.syncStatus", "when": "view == lcHelper.problemset", "group": "navigation@7" },
         { "command": "lcHelper.clearStudyPlanFilter", "when": "view == lcHelper.problemset", "group": "more@0" },
         { "command": "lcHelper.clearTagFilter", "when": "view == lcHelper.problemset", "group": "more@1" },
         { "command": "lcHelper.toggleGroupMode", "when": "view == lcHelper.problemset", "group": "more@2" },
@@ -182,6 +185,62 @@
           "type": "string",
           "default": "https://huxulm.github.io/lc-rating/studyplan",
           "description": "lc-rating 算法题单目录地址（包含 sliding_window.json 等 0x3F 题单 JSON）。"
+        },
+        "lcHelper.recommend.percentile": {
+          "type": "number",
+          "default": 75,
+          "minimum": 1,
+          "maximum": 99,
+          "description": "智能推题：基础难度分位点（1–99），默认 75 表示取已通过题目的 75 分位难度作为基准。"
+        },
+        "lcHelper.recommend.lowOffset": {
+          "type": "number",
+          "default": 100,
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "智能推题：目标难度向下采样偏移量（低于基准难度的最大分差）。"
+        },
+        "lcHelper.recommend.highOffset": {
+          "type": "number",
+          "default": 200,
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "智能推题：目标难度向上采样偏移量（高于基准难度的最大分差）。"
+        },
+        "lcHelper.recommend.categorySmoothing": {
+          "type": "number",
+          "default": 5,
+          "minimum": 0.1,
+          "maximum": 100,
+          "description": "智能推题：大类权重平滑系数 α，权重 = (1 - 完成率) / (已过题数 + α)^β。越小越强烈偏向做题少的大类。"
+        },
+        "lcHelper.recommend.categoryExponent": {
+          "type": "number",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 3,
+          "description": "智能推题：大类权重衰减指数 β（0 表示只按未完成比例；越大越偏向薄弱大类）。"
+        },
+        "lcHelper.recommend.gaussianSigma": {
+          "type": "number",
+          "default": 60,
+          "minimum": 1,
+          "maximum": 500,
+          "description": "智能推题：题目接近度高斯核标准差 σ，越小越严格贴近采样目标难度。"
+        },
+        "lcHelper.recommend.topK": {
+          "type": "number",
+          "default": 8,
+          "minimum": 1,
+          "maximum": 50,
+          "description": "智能推题：从最接近目标难度的前 K 道未通过候选题目中按分加权抽取（1 表示始终选最接近的 1 题）。"
+        },
+        "lcHelper.recommend.defaultBaseline": {
+          "type": "number",
+          "default": 1400,
+          "minimum": 800,
+          "maximum": 3000,
+          "description": "智能推题：尚无已通过有分题目时的默认基础难度分。"
         }
       }
     }

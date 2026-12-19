@@ -19,6 +19,11 @@
   - 支持按难度分区间（预设 + 自定义）、算法标签（多选 AND/OR）、隐藏已通过 / 会员题联合筛选。
   - 在当前筛选范围内**随机抽一道未通过的题**。
   - 同步 leetcode.cn 全站 AC 状态并在题单、收藏和搜索结果中标记。
+- **智能推题 & 大类进度画像**：
+  - 自动统计 12 个 0x3F 算法大类的已过题数、剩余比例与各分类已过题目的分位难度（默认 75 分位）。
+  - 刷题越少的大类抽中概率越高（已刷完的大类概率自动归零）；在基准难度 `[-100, +200]` 三角分布采样目标难度，再用高斯核对候选未过题按接近度加权抽题。
+  - 支持在侧边栏「大类进度画像」中直接查看各分类进度、难度与抽中概率，并内置交互式参数配置面板（分位点、采样偏移、权重系数、高斯核 σ、Top-K 等均实时生效）。
+  - 12 份题单采用本地持久化缓存 + 后台静默更新（Stale-While-Revalidate），画像与推题秒开。
 
 ## 安装
 
@@ -28,11 +33,11 @@
 
 - **VS Code**：扩展面板右上角 `…` →「从 VSIX 安装…」，或命令行执行：
   ```bash
-  code --install-extension leetcode-cn-helper-0.5.2.vsix
+  code --install-extension leetcode-cn-helper-0.6.3.vsix
   ```
 - **Antigravity IDE**：扩展面板右上角 `…` →「从 VSIX 安装…」，或命令行执行：
   ```bash
-  "/Applications/Antigravity IDE.app/Contents/Resources/app/bin/antigravity-ide" --install-extension leetcode-cn-helper-0.5.2.vsix
+  "/Applications/Antigravity IDE.app/Contents/Resources/app/bin/antigravity-ide" --install-extension leetcode-cn-helper-0.6.3.vsix
   ```
 
 ### 方式二：从源码构建
@@ -92,6 +97,11 @@ int main() {
 | `lcHelper.ratingBucketSize` | 题单分组宽度（50 / 100 / 200） | `100` |
 | `lcHelper.problemsetDataUrl` | lc-rating 题单数据地址 | `https://huxulm.github.io/lc-rating/problemset` |
 | `lcHelper.studyPlanDataUrl` | 0x3F 算法题单目录地址 | `https://huxulm.github.io/lc-rating/studyplan` |
+| `lcHelper.recommend.percentile` | 智能推题：基础难度分位点（1–99） | `75` |
+| `lcHelper.recommend.lowOffset` / `highOffset` | 智能推题：目标难度向下 / 向上采样偏移 | `100` / `200` |
+| `lcHelper.recommend.categorySmoothing` / `categoryExponent` | 智能推题：大类权重平滑系数 α / 衰减指数 β | `5` / `1` |
+| `lcHelper.recommend.gaussianSigma` / `topK` | 智能推题：高斯核标准差 σ / 候选池 Top-K | `60` / `8` |
+| `lcHelper.recommend.defaultBaseline` | 智能推题：无已过有分题时的默认基础难度 | `1400` |
 
 ## 说明
 

@@ -139,7 +139,9 @@ export class ProblemStore {
   private data: CacheFile | undefined;
   private slugIndex = new Map<string, RatedProblem>();
   private studyPlans = new Map<string, StudyPlanData>();
+  private studyPlanFetchedAt = new Map<string, number>();
   private studyPlanLoading = new Map<string, Promise<StudyPlanData>>();
+  private bgPrefetching: Promise<void> | undefined;
   studyPlanError: string | undefined;
   private _onDidChange = new vscode.EventEmitter<void>();
   readonly onDidChange = this._onDidChange.event;
@@ -224,7 +226,112 @@ export class ProblemStore {
     return key ? this.studyPlans.get(key) : undefined;
   }
 
-  async loadStudyPlan(key: string, force = false): Promise<StudyPlanData> {
+  studyPlan(key: string): StudyPlanData | undefined {
+    return this.studyPlans.get(key);
+  }
+
+  get loadedStudyPlanCount(): number {
+    return this.studyPlans.size;
+  }
+
+  get studyPlanLastUpdated(): number | undefined {
+    let minTs: number | undefined;
+    for (const meta of STUDY_PLANS) {
+      const ts = this.studyPlanFetchedAt.get(meta.key);
+      if (ts) {
+        minTs = minTs === undefined ? ts : Math.min(minTs, ts);
+      }
+    }
+    return minTs;
+  }
+
+  /** 快速从本地磁盘缓存恢复已下载的题单到内存（不发起网络请求） */
+  hydrateStudyPlansFromDisk(): number {
+    let count = 0;
+    for (const meta of STUDY_PLANS) {
+      if (this.studyPlans.has(meta.key)) {
+        count++;
+        continue;
+      }
+      try {
+        const cached = JSON.parse(fs.readFileSync(this.studyPlanCachePath(meta.key), 'utf8')) as StudyPlanCacheFile;
+        if (cached?.data) {
+          this.studyPlans.set(meta.key, cached.data);
+          this.studyPlanFetchedAt.set(meta.key, cached.fetchedAt ?? 0);
+          count++;
+        }
+      } catch {
+        /* not cached yet */
+      }
+    }
+    return count;
+  }
+
+  /** 后台静默预热 / 更新缺失或过期的 12 份题单（并发限流，不阻塞 UI） */
+  prefetchAllStudyPlansInBackground(force = false): Promise<void> {
+    if (this.bgPrefetching && !force) {
+      return this.bgPrefetching;
+    }
+    this.hydrateStudyPlansFromDisk();
+    const targets = STUDY_PLANS.filter((meta) => {
+      if (force) {
+        return true;
+      }
+      if (!this.studyPlans.has(meta.key)) {
+        return true;
+      }
+      const ts = this.studyPlanFetchedAt.get(meta.key) ?? 0;
+      return Date.now() - ts >= ONE_WEEK;
+    });
+    if (targets.length === 0) {
+      return Promise.resolve();
+    }
+    const task = (async () => {
+      const concurrency = 3;
+      let idx = 0;
+      const worker = async () => {
+        while (idx < targets.length) {
+          const meta = targets[idx++];
+          await this.fetchStudyPlanToCache(meta.key).catch(() => undefined);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(concurrency, targets.length) }, worker));
+    })().finally(() => {
+      if (this.bgPrefetching === task) {
+        this.bgPrefetching = undefined;
+      }
+    });
+    this.bgPrefetching = task;
+    return task;
+  }
+
+  async loadAllStudyPlans(onProgress?: (done: number, total: number) => void, force = false): Promise<Map<string, StudyPlanData>> {
+    if (!force) {
+      this.hydrateStudyPlansFromDisk();
+    }
+    const total = STUDY_PLANS.length;
+    let done = 0;
+    const result = new Map<string, StudyPlanData>();
+    await Promise.all(
+      STUDY_PLANS.map(async (meta) => {
+        try {
+          const data = await this.loadStudyPlan(meta.key, force);
+          result.set(meta.key, data);
+        } catch {
+          const existing = this.studyPlans.get(meta.key);
+          if (existing) {
+            result.set(meta.key, existing);
+          }
+        } finally {
+          done++;
+          onProgress?.(done, total);
+        }
+      }),
+    );
+    return result;
+  }
+
+  private fetchStudyPlanToCache(key: string): Promise<StudyPlanData> {
     const existing = this.studyPlanLoading.get(key);
     if (existing) {
       return existing;
@@ -233,28 +340,16 @@ export class ProblemStore {
       this.studyPlanError = undefined;
       const cacheFile = this.studyPlanCachePath(key);
       try {
-        if (!force && !this.studyPlans.has(key)) {
-          try {
-            const cached = JSON.parse(fs.readFileSync(cacheFile, 'utf8')) as StudyPlanCacheFile;
-            if (cached?.data) {
-              this.studyPlans.set(key, cached.data);
-              this._onDidChange.fire();
-              if (Date.now() - cached.fetchedAt < ONE_WEEK) {
-                return cached.data;
-              }
-            }
-          } catch {
-            /* no cache */
-          }
-        }
         const base = vscode.workspace
           .getConfiguration('lcHelper')
           .get<string>('studyPlanDataUrl', 'https://huxulm.github.io/lc-rating/studyplan')
           .replace(/\/+$/, '');
         const fresh = await getJson<StudyPlanData>(`${base}/${key}.json`);
+        const now = Date.now();
         fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
-        fs.writeFileSync(cacheFile, JSON.stringify({ fetchedAt: Date.now(), data: fresh } satisfies StudyPlanCacheFile));
+        fs.writeFileSync(cacheFile, JSON.stringify({ fetchedAt: now, data: fresh } satisfies StudyPlanCacheFile));
         this.studyPlans.set(key, fresh);
+        this.studyPlanFetchedAt.set(key, now);
         this._onDidChange.fire();
         return fresh;
       } catch (e) {
@@ -271,6 +366,36 @@ export class ProblemStore {
     })();
     this.studyPlanLoading.set(key, task);
     return task;
+  }
+
+  async loadStudyPlan(key: string, force = false): Promise<StudyPlanData> {
+    if (!force) {
+      // 1. 优先命中内存缓存（若已过期则立即返回旧数据并在后台静默更新）
+      const mem = this.studyPlans.get(key);
+      if (mem) {
+        const ts = this.studyPlanFetchedAt.get(key) ?? 0;
+        if (Date.now() - ts >= ONE_WEEK) {
+          void this.fetchStudyPlanToCache(key).catch(() => undefined);
+        }
+        return mem;
+      }
+      // 2. 命中本地磁盘缓存（同样采用 stale-while-revalidate）
+      try {
+        const cached = JSON.parse(fs.readFileSync(this.studyPlanCachePath(key), 'utf8')) as StudyPlanCacheFile;
+        if (cached?.data) {
+          this.studyPlans.set(key, cached.data);
+          this.studyPlanFetchedAt.set(key, cached.fetchedAt ?? 0);
+          this._onDidChange.fire();
+          if (Date.now() - (cached.fetchedAt ?? 0) >= ONE_WEEK) {
+            void this.fetchStudyPlanToCache(key).catch(() => undefined);
+          }
+          return cached.data;
+        }
+      } catch {
+        /* no cache */
+      }
+    }
+    return this.fetchStudyPlanToCache(key);
   }
 
   resolveStudyPlanProblem(p: StudyPlanProblem): { rating?: number; premium: boolean; tagIds: string[] } {
