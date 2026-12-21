@@ -48,7 +48,8 @@ jobs:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
         run: |
           if [ -n "$OVSX_PAT" ]; then
-            npx ovsx publish *.vsix -p "$OVSX_PAT"
+            npx --yes ovsx create-namespace mornight -p "$OVSX_PAT" || true
+            npx --yes ovsx publish *.vsix -p "$OVSX_PAT"
           else
             echo "OVSX_PAT not set, skipping Open VSX publish."
           fi
